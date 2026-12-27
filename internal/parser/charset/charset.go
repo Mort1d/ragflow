@@ -209,7 +209,8 @@ var nonLatinCharsets = map[string]string{
 // looksLatin reports whether text, decoded as ISO-8859-1, is spelled like a
 // Latin language: accented letters share words with ASCII ones, as in "créé".
 // Cyrillic, Greek, Arabic and Hebrew words have no ASCII letters and come out
-// like "Ïðèâåò". A single such word proves nothing, it can be "áéíóú".
+// like "Ïðèâåò". Latin words can lack them too, but those are short ("þá",
+// "åäö"), so only longer words count. One is not enough: it can be "áéíóú".
 func looksLatin(text string) bool {
 	mixed, accented, last := 0, 0, ""
 	for word := range strings.FieldsFuncSeq(text, func(r rune) bool { return !unicode.IsLetter(r) }) {
@@ -218,7 +219,7 @@ func looksLatin(text string) bool {
 		switch {
 		case hasASCII && hasAccented:
 			mixed++
-		case hasAccented && utf8.RuneCountInString(word) > 1 && word != last:
+		case hasAccented && utf8.RuneCountInString(word) > 3 && word != last:
 			accented++
 			last = word
 		}
