@@ -361,6 +361,7 @@ func TestDecodeToUTF8_UndeclaredNonLatinText(t *testing.T) {
 		text string
 	}{
 		{"russian csv", charmap.Windows1251, "Наименование;Количество;Цена\r\nБолт М8;100;12,50\r\nГайка М8;250;4,20\r\nСаморез;1000;0,95\r\n"},
+		{"russian short values", charmap.Windows1251, "id;Оплачено\r\n1;Да\r\n2;Нет\r\n3;Да\r\n"},
 		{"russian text", charmap.Windows1251, "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю."},
 		{"russian koi8-r", charmap.KOI8R, "Поставщик обязан устранить недостатки в течение десяти рабочих дней."},
 		{"ukrainian text", charmap.Windows1251, "Гарантійний строк на обладнання становить дванадцять місяців з дня передачі товару покупцеві."},
