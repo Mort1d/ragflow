@@ -11,6 +11,7 @@ package charset
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"regexp"
@@ -47,7 +48,7 @@ func localeStrings(t *testing.T, locale string) []string {
 }
 
 func TestMeasureUndeclared(t *testing.T) {
-	out := bufio.NewWriter(nil)
+	out := bufio.NewWriter(io.Discard)
 	if name := os.Getenv("MEASURE_OUT"); name != "" {
 		f, err := os.Create(name)
 		if err != nil {
@@ -78,10 +79,14 @@ func TestMeasureUndeclared(t *testing.T) {
 			value := pick()
 			return csv(40, func() string { return value })
 		}},
+		{"csv, 3 values x40", 300, func(pick func() string) string {
+			values := []string{pick(), pick(), pick()}
+			return csv(40, func() string { v := values[0]; values = append(values[1:], v); return v })
+		}},
 	}
 	fmt.Printf("%-28s", "files that decode exactly")
 	for _, s := range shapes {
-		fmt.Printf(" | %-16s", s.name)
+		fmt.Printf(" | %-17s", s.name)
 	}
 	fmt.Println()
 
@@ -123,7 +128,7 @@ func TestMeasureUndeclared(t *testing.T) {
 			}
 			total += files
 			exact += ok
-			fmt.Printf(" | %4d of %-4d %3d%%", ok, files, 100*ok/max(files, 1))
+			fmt.Printf(" | %4d of %-4d %4d%%", ok, files, 100*ok/max(files, 1))
 		}
 		fmt.Println()
 	}
