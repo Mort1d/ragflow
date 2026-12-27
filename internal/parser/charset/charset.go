@@ -24,9 +24,11 @@ package charset
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -149,42 +151,99 @@ func decodeFirstCharsetMatch(data []byte, labels []string) (string, string, bool
 	return "", "", false
 }
 
-// fallbackCharsetLabels is the ordered brute-force decode loop for bytes
-// that are neither valid UTF-8 nor carrying a BOM / explicit charset declaration.
-// GB18030 (the GBK superset) leads for CJK documents, followed by Big5, Shift-JIS,
-// EUC-KR, and terminal ISO-8859-1.
-var fallbackCharsetLabels = []string{"gb18030", "big5", "shift_jis", "euc-kr", "iso-8859-1"}
+// cjkCharsetLabels is the ordered brute-force decode loop for bytes that are
+// neither valid UTF-8 nor carrying a BOM / explicit charset declaration.
+// GB18030 (the GBK superset) leads for CJK documents, followed by Big5,
+// Shift-JIS and EUC-KR.
+var cjkCharsetLabels = []string{"gb18030", "big5", "shift_jis", "euc-kr"}
 
-// charsetDetectConfidence is the minimum statistical-detection confidence
-// (on chardet's 0-100 scale) allowed to override the fallback chain order.
-const charsetDetectConfidence = 90
+const (
+	// charsetSampleSize bounds the bytes statistical detection reads.
+	charsetSampleSize = 1024
 
-func detectedCharset(data []byte) string {
-	sample := data
-	if len(sample) > 1024 {
-		sample = sample[:1024]
+	// charsetDetectConfidence is the minimum statistical-detection confidence
+	// (on chardet's 0-100 scale) allowed to override the CJK decode loop.
+	charsetDetectConfidence = 90
+)
+
+// windowsCharsets maps the ISO charsets chardet reports to the Windows code
+// pages that also assign letters and punctuation to bytes 0x80-0x9F.
+var windowsCharsets = map[string]string{
+	"iso88591": "windows-1252",
+	"iso88597": "windows-1253",
+	"iso88598": "windows-1255",
+	"iso88599": "windows-1254",
+}
+
+type detectedCharset struct {
+	label      string
+	confidence int
+}
+
+// detectCharsets ranks the charsets chardet considers possible for data, best
+// first. The sample starts at the first non-ASCII byte: the ASCII before it
+// says nothing about the charset and can fill the whole sample.
+func detectCharsets(data []byte) []detectedCharset {
+	sample := data[max(slices.IndexFunc(data, isNonASCII), 0):]
+	if len(sample) > charsetSampleSize {
+		sample = sample[:charsetSampleSize]
 	}
-	res, err := chardet.NewTextDetector().DetectBest(sample)
-	if err != nil || res == nil || res.Charset == "" || res.Confidence < charsetDetectConfidence {
-		return ""
+	results, err := chardet.NewTextDetector().DetectAll(sample)
+	if err != nil {
+		return nil
 	}
-	detected := canonicalCharsetLabel(res.Charset)
-	// The detector reports the GBK family as GB2312 / GBK; GB18030 is the
-	// superset we ship, so both map onto the gb18030 candidate.
-	if detected == "gb2312" || detected == "gbk" {
-		detected = "gb18030"
-	}
-	for _, label := range fallbackCharsetLabels {
-		if canonicalCharsetLabel(label) == detected {
-			return label
+	hasC1 := slices.ContainsFunc(data, func(b byte) bool { return b >= 0x80 && b <= 0x9f })
+	var ranked []detectedCharset
+	for _, r := range results {
+		label := strings.ToLower(r.Charset)
+		if label == "gb-18030" {
+			label = "gb18030"
+		}
+		if windows, ok := windowsCharsets[canonicalCharsetLabel(label)]; ok && hasC1 {
+			label = windows
+		}
+		if isRecognizedCharset(label) {
+			ranked = append(ranked, detectedCharset{label, r.Confidence})
 		}
 	}
-	// A confident detection outside the chain (e.g. EUC-JP) still wins: GB18030
-	// would otherwise accept those bytes and return mojibake.
-	if isRecognizedCharset(res.Charset) {
-		return strings.ToLower(res.Charset)
+	// chardet returns equal scores in random order. Reverse label order makes
+	// the result repeatable and puts the Windows code pages first.
+	slices.SortFunc(ranked, func(a, b detectedCharset) int {
+		return cmp.Or(cmp.Compare(b.confidence, a.confidence), strings.Compare(b.label, a.label))
+	})
+	return ranked
+}
+
+// isSingleByteCharset reports whether label names one of the single-byte
+// charsets chardet knows, as opposed to a CJK or Unicode one.
+func isSingleByteCharset(label string) bool {
+	return strings.HasPrefix(label, "windows-") || strings.HasPrefix(label, "iso-8859-") || strings.HasPrefix(label, "koi8-")
+}
+
+func isNonASCII(b byte) bool { return b >= utf8.RuneSelf }
+
+// mayBeCJK reports whether undeclared data can be CJK text. A CJK decoder
+// accepting the bytes is no proof: GB18030 reads the "ür" of a Latin-1 "für"
+// as one Chinese character.
+func mayBeCJK(data []byte, ranked []detectedCharset) bool {
+	nonASCII, letters, adjacent := 0, 0, false
+	for i, b := range data {
+		if !isNonASCII(b) {
+			continue
+		}
+		nonASCII++
+		if b >= 0xc0 {
+			letters++
+		}
+		adjacent = adjacent || i > 0 && isNonASCII(data[i-1])
 	}
-	return ""
+	// Accented Latin letters are bytes from 0xC0 up that stand between ASCII
+	// ones. CJK characters put non-ASCII bytes side by side, except for a few
+	// short Big5 and Shift-JIS words, which mostly use lower lead bytes.
+	if !adjacent && letters*2 > nonASCII {
+		return false
+	}
+	return len(ranked) == 0 || slices.ContainsFunc(ranked, func(r detectedCharset) bool { return !isSingleByteCharset(r.label) })
 }
 
 var (
@@ -316,15 +375,30 @@ func decodeToUTF8(data []byte, hint string) ([]byte, string) {
 	}
 
 	// 6. Statistical detection with chardet (confidence >= 90)
-	if label := detectedCharset(data); label != "" {
-		if decoded, err := decodeWithCharset(data, label); err == nil {
+	ranked := detectCharsets(data)
+	if len(ranked) > 0 && ranked[0].confidence >= charsetDetectConfidence {
+		if decoded, err := decodeWithCharset(data, ranked[0].label); err == nil {
+			return []byte(decoded), ranked[0].label
+		}
+	}
+
+	// 7. CJK decode loop: gb18030 -> big5 -> shift_jis -> euc-kr
+	if mayBeCJK(data, ranked) {
+		if decoded, label, ok := decodeFirstCharsetMatch(data, cjkCharsetLabels); ok {
 			return []byte(decoded), label
 		}
 	}
 
-	// 7. Fallback chain: gb18030 -> big5 -> shift_jis -> euc-kr -> iso-8859-1
-	if decoded, label, ok := decodeFirstCharsetMatch(data, fallbackCharsetLabels); ok {
-		return []byte(decoded), label
+	// 8. Single-byte text: the best-ranked charset, then ISO-8859-1.
+	for _, r := range ranked {
+		if isSingleByteCharset(r.label) {
+			if decoded, err := decodeWithCharset(data, r.label); err == nil {
+				return []byte(decoded), r.label
+			}
+		}
+	}
+	if decoded, err := decodeWithCharset(data, "iso-8859-1"); err == nil {
+		return []byte(decoded), "iso-8859-1"
 	}
 
 	// Defensive fallback: unreachable for non-empty input as terminal ISO-8859-1

@@ -1,0 +1,65 @@
+name: charset-probe
+on:
+  push:
+    branches: ['probe/**']
+permissions:
+  contents: read
+env:
+  GOPRIVATE: github.com/infiniflow/onnxruntime_go
+  BASE: 03efdff6e74dd460f9ddf7f9defcb1b4100a6167
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, branch]
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0 }
+      - name: Select side
+        run: |
+          if [ "${{ matrix.side }}" = base ]; then git checkout "$BASE" -- internal/parser/charset; fi
+          echo "charset.go: $(git hash-object internal/parser/charset/charset.go)"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q && sudo apt-get install -yq clang-20 lld-20
+          for t in clang clang++ ; do sudo ln -sf /usr/bin/$t-20 /usr/bin/$t; done
+          sudo ln -sf /usr/bin/ld.lld-20 /usr/bin/ld.lld
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: astral-sh/setup-uv@v6
+      - name: Native dependencies
+        run: uv run tools/scripts/download_dev_deps.py
+      - name: Build server
+        run: ./build.sh --go && bin/ragflow_server --help | head -5
+      - name: Unit tests
+        if: matrix.side == 'branch'
+        run: ./build.sh --test ./internal/parser/... ./internal/ingestion/component/...
+      - name: Start services
+        working-directory: docker
+        run: |
+          {
+            echo ""
+            echo "RAGFLOW_IMAGE=infiniflow/ragflow:nightly"
+            echo "DOC_ENGINE=elasticsearch"
+            echo "COMPOSE_PROFILES=elasticsearch,cpu,ragflow-go,tei-cpu,deepdoc,metadata-mysql"
+            echo "TEI_MODEL=BAAI/bge-small-en-v1.5"
+          } >> .env
+          cat > probe-override.yml <<'YML'
+          services:
+            ragflow-cpu:
+              volumes:
+                - ../bin/ragflow_server:/ragflow/bin/ragflow_server
+          YML
+          docker compose -f docker-compose.yml -f probe-override.yml up -d
+          docker ps --format '{{.Names}} {{.Image}} {{.Status}}'
+      - name: Upload, parse, search
+        run: |
+          export HOST_ADDRESS="http://127.0.0.1:9380"
+          ./build.sh --test-integration-go -run TestZZCharsetDemo -v -timeout 20m ./test/api 2>&1 | tee demo.log
+          grep DEMO demo.log
+      - name: Logs
+        if: failure()
+        run: |
+          cd docker; docker compose ps -a; docker compose logs --tail 80 ragflow-cpu tei-cpu

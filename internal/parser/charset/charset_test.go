@@ -21,6 +21,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/korean"
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -37,7 +39,7 @@ import (
 // drift apart again.
 func TestCharsetEncodingSharedLabelContract(t *testing.T) {
 	mailLabels := []string{"gb2312", "gbk", "gb18030", "hz-gb-2312", "big5", "shift_jis", "sjis", "euc-kr", "iso-8859-1", "latin1"}
-	for _, label := range append(mailLabels, fallbackCharsetLabels...) {
+	for _, label := range append(append(mailLabels, cjkCharsetLabels...), "iso-8859-1") {
 		if _, ok := CharsetEncoding(label); !ok {
 			t.Errorf("CharsetEncoding(%q) = (_, false); the shared resolver must cover every mail-chain and HTML-fallback label", label)
 		}
@@ -345,6 +347,65 @@ func TestDecodeToUTF8_CP949Hint(t *testing.T) {
 		wantLabel := canonicalCharsetLabel(extractCharsetHint(hint))
 		if string(got) != want || label != wantLabel {
 			t.Errorf("DecodeToUTF8(hint=%q) = (%q, %q), want (%q, %q)", hint, got, label, want, wantLabel)
+		}
+	}
+}
+
+// TestDecodeToUTF8_UndeclaredSingleByteText covers files saved as "ANSI" or
+// "CSV" on non-CJK systems. GB18030 accepts most of the Latin ones and chardet
+// scores nearly all of them below the confidence gate.
+func TestDecodeToUTF8_UndeclaredSingleByteText(t *testing.T) {
+	cases := []struct {
+		name string
+		enc  encoding.Encoding
+		text string
+	}{
+		{"russian csv", charmap.Windows1251, "Наименование;Количество;Цена;Поставщик\r\nБолт М8;100;12,50;ООО \"Метиз\"\r\nГайка М8;250;4,20;ООО \"Метиз\"\r\nШайба 8;500;1,10;ЗАО \"Крепёж\"\r\n"},
+		{"russian prose", charmap.Windows1251, "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю."},
+		{"russian koi8-r", charmap.KOI8R, "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю."},
+		{"ukrainian prose", charmap.Windows1251, "Гарантійний строк на обладнання становить дванадцять місяців з дня передачі товару покупцеві."},
+		{"greek prose", charmap.Windows1253, "Η εγγύηση του εξοπλισμού είναι δώδεκα μήνες από την ημερομηνία παράδοσης."},
+		{"arabic prose", charmap.Windows1256, "مدة الضمان على المعدات اثنا عشر شهرا من تاريخ تسليم البضاعة إلى المشتري."},
+		{"turkish prose", charmap.Windows1254, "Ekipmanın garanti süresi, malın alıcıya teslim edildiği günden itibaren on iki aydır."},
+		{"german csv", charmap.Windows1252, "Artikel;Größe;Händler\r\nSchlüssel;groß;Müller\r\nTür;klein;Jäger\r\n"},
+		{"danish csv", charmap.Windows1252, "Navn;By\r\nSøren;Ålborg\r\nJørgen;Århus\r\nBjørn;Køge\r\n"},
+		{"late windows punctuation", charmap.Windows1252, "Le délai de garantie est de douze mois à compter de la livraison.\n" + strings.Repeat("Le matériel livré est vérifié par l'acheteur.\n", 40) + "Prix : 5 € – “net”"},
+		{"non-ASCII after a long ASCII header", charmap.Windows1251, strings.Repeat("1001;22;17;4;9\r\n", 100) + "Итого по складу;Количество принятых и отгруженных товаров\r\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := tc.enc.NewEncoder().Bytes([]byte(tc.text))
+			if err != nil {
+				t.Fatalf("encode: %v", err)
+			}
+			if got, label := DecodeToUTF8(data, "text/csv"); string(got) != tc.text {
+				t.Errorf("got %q (%s), want %q", got, label, tc.text)
+			}
+		})
+	}
+}
+
+// TestDecodeToUTF8_ShortCJKStaysCJK pins texts too short for chardet to
+// recognize: single-byte guesses must not displace the CJK decode loop.
+func TestDecodeToUTF8_ShortCJKStaysCJK(t *testing.T) {
+	cases := []struct {
+		enc  encoding.Encoding
+		text string
+	}{
+		{simplifiedchinese.GBK, "北京"},
+		{simplifiedchinese.GBK, "1019;斯奈山冰盖;323\r\n1020;佩爾沃邁斯卡亞峰;340\r\n"},
+		{simplifiedchinese.GBK, "班布里奇鎮區 (伊利諾伊州斯凱勒縣)"},
+		// Every second byte of these is ASCII.
+		{traditionalchinese.Big5, "山"},
+		{traditionalchinese.Big5, "大洪山"},
+	}
+	for _, tc := range cases {
+		data, err := tc.enc.NewEncoder().Bytes([]byte(tc.text))
+		if err != nil {
+			t.Fatalf("encode %q: %v", tc.text, err)
+		}
+		if got, label := DecodeToUTF8(data, "text/csv"); string(got) != tc.text {
+			t.Errorf("got %q (%s), want %q", got, label, tc.text)
 		}
 	}
 }
