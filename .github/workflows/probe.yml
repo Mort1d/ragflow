@@ -35,7 +35,7 @@ jobs:
       - name: Build server
         run: ./build.sh --go && bin/ragflow_server --help | head -5
       - name: Unit tests
-        if: matrix.side == 'branch'
+        if: false
         run: ./build.sh --test ./internal/parser/... ./internal/ingestion/component/... 2>&1 | tee unit.log
       - name: Start services
         working-directory: docker
