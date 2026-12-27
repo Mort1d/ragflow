@@ -11,6 +11,7 @@ jobs:
   probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    defaults: { run: { shell: bash } }
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +36,7 @@ jobs:
         run: ./build.sh --go && bin/ragflow_server --help | head -5
       - name: Unit tests
         if: matrix.side == 'branch'
-        run: ./build.sh --test ./internal/parser/... ./internal/ingestion/component/...
+        run: ./build.sh --test ./internal/parser/... ./internal/ingestion/component/... 2>&1 | tee unit.log
       - name: Start services
         working-directory: docker
         run: |

@@ -367,7 +367,7 @@ func TestDecodeToUTF8_UndeclaredSingleByteText(t *testing.T) {
 		{"greek prose", charmap.Windows1253, "Η εγγύηση του εξοπλισμού είναι δώδεκα μήνες από την ημερομηνία παράδοσης."},
 		{"arabic prose", charmap.Windows1256, "مدة الضمان على المعدات اثنا عشر شهرا من تاريخ تسليم البضاعة إلى المشتري."},
 		{"turkish prose", charmap.Windows1254, "Ekipmanın garanti süresi, malın alıcıya teslim edildiği günden itibaren on iki aydır."},
-		{"german csv", charmap.Windows1252, "Artikel;Größe;Händler\r\nSchlüssel;groß;Müller\r\nTür;klein;Jäger\r\n"},
+		{"german csv", charmap.Windows1252, "Artikel;Größe;Händler\r\nTürgriff;klein;Müller\r\nGehäuse;mittel;Jäger\r\n"},
 		{"danish csv", charmap.Windows1252, "Navn;By\r\nSøren;Ålborg\r\nJørgen;Århus\r\nBjørn;Køge\r\n"},
 		{"late windows punctuation", charmap.Windows1252, "Le délai de garantie est de douze mois à compter de la livraison.\n" + strings.Repeat("Le matériel livré est vérifié par l'acheteur.\n", 40) + "Prix : 5 € – “net”"},
 		{"non-ASCII after a long ASCII header", charmap.Windows1251, strings.Repeat("1001;22;17;4;9\r\n", 100) + "Итого по складу;Количество принятых и отгруженных товаров\r\n"},

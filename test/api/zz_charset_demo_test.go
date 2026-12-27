@@ -24,7 +24,7 @@ func TestZZCharsetDemo(t *testing.T) {
 		{"utf8-control.txt", "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю. Поставщик обязан устранить недостатки в течение десяти рабочих дней.", "гарантийный срок", unicode.UTF8},
 		{"contract-cp1251.txt", "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю. Поставщик обязан устранить недостатки в течение десяти рабочих дней.", "гарантийный срок", charmap.Windows1251},
 		{"prices-cp1251.csv", "Наименование;Количество;Цена;Поставщик\r\nБолт М8;100;12,50;ООО Метиз\r\nГайка М8;250;4,20;ООО Метиз\r\nШайба 8;500;1,10;ЗАО Крепёж\r\nСаморез;1000;0,95;ООО Крепёж-Сервис\r\n", "саморез", charmap.Windows1251},
-		{"artikel-cp1252.csv", "Artikel;Größe;Händler\r\nSchlüssel;groß;Müller\r\nTürgriff;klein;Jäger\r\n", "Schlüssel", charmap.Windows1252},
+		{"artikel-cp1252.csv", "Artikel;Größe;Händler\r\nTürgriff;klein;Müller\r\nGehäuse;mittel;Jäger\r\n", "Türgriff", charmap.Windows1252},
 		{"kunder-cp1252.csv", "Navn;By\r\nSøren;Ålborg\r\nJørgen;Århus\r\nBjørn;Køge\r\n", "Jørgen", charmap.Windows1252},
 		{"contract-gbk.txt", "设备的保修期为自货物交付买方之日起十二个月。供应商应在收到书面通知后十个工作日内消除缺陷。", "保修期", simplifiedchinese.GBK},
 	} {

@@ -164,6 +164,14 @@ const (
 	// charsetDetectConfidence is the minimum statistical-detection confidence
 	// (on chardet's 0-100 scale) allowed to override the CJK decode loop.
 	charsetDetectConfidence = 90
+
+	// cjkFlatConfidence is what chardet gives a CJK charset that decodes the
+	// bytes without producing any of its common characters.
+	cjkFlatConfidence = 10
+
+	// cjkUndecidedBytes is the number of non-ASCII bytes up to which real CJK
+	// text can stay at cjkFlatConfidence.
+	cjkUndecidedBytes = 80
 )
 
 // windowsCharsets maps the ISO charsets chardet reports to the Windows code
@@ -224,26 +232,27 @@ func isNonASCII(b byte) bool { return b >= utf8.RuneSelf }
 
 // mayBeCJK reports whether undeclared data can be CJK text. A CJK decoder
 // accepting the bytes is no proof: GB18030 reads the "ür" of a Latin-1 "für"
-// as one Chinese character.
+// as one Chinese character, and Shift-JIS reads lowercase KOI8-R as katakana.
 func mayBeCJK(data []byte, ranked []detectedCharset) bool {
-	nonASCII, letters, adjacent := 0, 0, false
+	nonASCII, accented := 0, 0
 	for i, b := range data {
 		if !isNonASCII(b) {
 			continue
 		}
 		nonASCII++
-		if b >= 0xc0 {
-			letters++
+		if b >= 0xc0 && (i == 0 || !isNonASCII(data[i-1])) && (i+1 == len(data) || !isNonASCII(data[i+1])) {
+			accented++
 		}
-		adjacent = adjacent || i > 0 && isNonASCII(data[i-1])
 	}
-	// Accented Latin letters are bytes from 0xC0 up that stand between ASCII
-	// ones. CJK characters put non-ASCII bytes side by side, except for a few
-	// short Big5 and Shift-JIS words, which mostly use lower lead bytes.
-	if !adjacent && letters*2 > nonASCII {
+	// Accented Latin letters are bytes from 0xC0 up and mostly stand between
+	// ASCII ones. CJK characters put non-ASCII bytes side by side, except for
+	// some Big5 and Shift-JIS ones, which mostly have lower lead bytes.
+	if accented*2 > nonASCII {
 		return false
 	}
-	return len(ranked) == 0 || slices.ContainsFunc(ranked, func(r detectedCharset) bool { return !isSingleByteCharset(r.label) })
+	return len(ranked) == 0 || slices.ContainsFunc(ranked, func(r detectedCharset) bool {
+		return !isSingleByteCharset(r.label) && (r.confidence > cjkFlatConfidence || nonASCII <= cjkUndecidedBytes)
+	})
 }
 
 var (
