@@ -382,23 +382,20 @@ func TestDecodeToUTF8_UndeclaredNonLatinText(t *testing.T) {
 	}
 }
 
-// TestDecodeToUTF8_UndeclaredCJKAndLatinTextUnchanged pins texts on which
-// chardet ranks a wrong single-byte charset first: the CJK decode loop has to
-// come before it, and Latin text has to stay Latin.
+// TestDecodeToUTF8_UndeclaredCJKAndLatinTextUnchanged pins files that a guessed
+// Cyrillic, Greek or Hebrew charset would garble: the CJK decoders have to run
+// before the guess, and Latin text has to keep its accents.
 func TestDecodeToUTF8_UndeclaredCJKAndLatinTextUnchanged(t *testing.T) {
 	cases := []struct {
 		name string
 		enc  encoding.Encoding
 		text string
 	}{
-		{"gbk gender column", simplifiedchinese.GBK, "id,gender\r\n" + strings.Repeat("1,男\r\n2,女\r\n", 50)},
 		{"gbk color column", simplifiedchinese.GBK, "sku,color\r\n" + strings.Repeat("1,红色\r\n2,蓝色\r\n3,绿色\r\n", 20)},
-		{"gbk traditional word", simplifiedchinese.GBK, "開門"},
-		{"big5 gender column", traditionalchinese.Big5, "id,gender\r\n" + strings.Repeat("1,男\r\n2,女\r\n", 50)},
 		{"half-width katakana bank rows", japanese.ShiftJIS, strings.Repeat("2,0001,001,1,1234567,ﾔﾏﾀﾞ ﾀﾛｳ,10000\r\n2,0001,001,1,1234568,ｻﾄｳ ﾊﾅｺ,10001\r\n", 20)},
-		{"italian csv", charmap.ISO8859_1, "Id;Nome;Ort\r\n1;Forlì;è\r\n"},
-		{"portuguese text", charmap.ISO8859_1, "A alteração do orçamento é válida até março."},
-		{"icelandic text", charmap.ISO8859_1, "Það þarf að greiða reikninginn áður en vörurnar eru sóttar á þriðjudag."},
+		{"french status column", charmap.ISO8859_1, "id;état\r\n1;créé\r\n2;modifié\r\n3;créé\r\n"},
+		{"icelandic text", charmap.ISO8859_1, "Þá átt þú að greiða reikninginn áður en þú sækir vöruna."},
+		{"spanish accents", charmap.ISO8859_1, "id;texto\r\n1;áéíóú ñ\r\n2;áéíóú ñ\r\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

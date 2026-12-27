@@ -30,6 +30,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/saintfish/chardet"
@@ -153,9 +154,9 @@ func decodeFirstCharsetMatch(data []byte, labels []string) (string, string, bool
 
 // fallbackCharsetLabels is the ordered brute-force decode loop for bytes
 // that are neither valid UTF-8 nor carrying a BOM / explicit charset declaration.
-// GB18030 (the GBK superset) leads for CJK documents, followed by Big5, Shift-JIS
-// and EUC-KR. Bytes that all of them reject are single-byte text.
-var fallbackCharsetLabels = []string{"gb18030", "big5", "shift_jis", "euc-kr"}
+// GB18030 (the GBK superset) leads for CJK documents, followed by Big5, Shift-JIS,
+// EUC-KR, and terminal ISO-8859-1.
+var fallbackCharsetLabels = []string{"gb18030", "big5", "shift_jis", "euc-kr", "iso-8859-1"}
 
 // charsetDetectConfidence is the minimum statistical-detection confidence
 // (on chardet's 0-100 scale) allowed to override the fallback chain order.
@@ -205,38 +206,42 @@ var nonLatinCharsets = map[string]string{
 	"windows-1255": "windows-1255",
 }
 
-// detectNonLatinCharsets lists the nonLatinCharsets that chardet ranks above
-// Latin-1 for data, best first. It is only for data that every CJK charset
-// rejects: most Cyrillic or Greek files score far below charsetDetectConfidence,
-// and so do wrong guesses on short CJK files.
+// looksLatin reports whether text, decoded as ISO-8859-1, is spelled like a
+// Latin language: accented letters share words with ASCII ones, as in "créé".
+// Cyrillic, Greek, Arabic and Hebrew words have no ASCII letters and come out
+// like "Ïðèâåò". A single such word proves nothing, it can be "áéíóú".
+func looksLatin(text string) bool {
+	mixed, accented, last := 0, 0, ""
+	for word := range strings.FieldsFuncSeq(text, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		hasASCII := strings.ContainsFunc(word, func(r rune) bool { return r < utf8.RuneSelf })
+		hasAccented := strings.ContainsFunc(word, func(r rune) bool { return r >= utf8.RuneSelf })
+		switch {
+		case hasASCII && hasAccented:
+			mixed++
+		case hasAccented && utf8.RuneCountInString(word) > 1 && word != last:
+			accented++
+			last = word
+		}
+	}
+	return accented <= max(mixed, 1)
+}
+
+// detectNonLatinCharsets lists the nonLatinCharsets chardet finds in data, best
+// first. Their confidence is not compared with charsetDetectConfidence: most
+// Cyrillic and Greek files score far below it.
 func detectNonLatinCharsets(data []byte) []string {
-	isNonASCII := func(b byte) bool { return b >= utf8.RuneSelf }
-
-	// These alphabets write whole words in non-ASCII bytes. If no two of them
-	// are adjacent, as in "Forlì" or "è", the text is Latin.
-	adjacent := false
-	for i := 1; i < len(data) && !adjacent; i++ {
-		adjacent = isNonASCII(data[i-1]) && isNonASCII(data[i])
-	}
-	if !adjacent {
-		return nil
-	}
-
 	// Skip leading ASCII: it could fill the sample and tells nothing.
-	sample := data[slices.IndexFunc(data, isNonASCII):]
+	sample := bytes.TrimLeftFunc(data, func(r rune) bool { return r < utf8.RuneSelf })
 	results, err := chardet.NewTextDetector().DetectAll(sample[:min(len(sample), 1024)])
 	if err != nil {
 		return nil
 	}
-	// chardet returns equal scores in random order.
+	// chardet returns equal scores in random order, so put windows-125x first.
 	slices.SortFunc(results, func(a, b chardet.Result) int {
 		return cmp.Or(cmp.Compare(b.Confidence, a.Confidence), strings.Compare(b.Charset, a.Charset))
 	})
 	var labels []string
 	for _, res := range results {
-		if res.Charset == "ISO-8859-1" || res.Charset == "windows-1252" {
-			break
-		}
 		if label, ok := nonLatinCharsets[res.Charset]; ok {
 			labels = append(labels, label)
 		}
@@ -379,14 +384,14 @@ func decodeToUTF8(data []byte, hint string) ([]byte, string) {
 		}
 	}
 
-	// 7. Fallback chain: gb18030 -> big5 -> shift_jis -> euc-kr
+	// 7. Fallback chain: gb18030 -> big5 -> shift_jis -> euc-kr -> iso-8859-1
 	if decoded, label, ok := decodeFirstCharsetMatch(data, fallbackCharsetLabels); ok {
-		return []byte(decoded), label
-	}
-
-	// 8. Single-byte text: a detected Cyrillic, Greek, Arabic or Hebrew charset,
-	// then iso-8859-1
-	if decoded, label, ok := decodeFirstCharsetMatch(data, append(detectNonLatinCharsets(data), "iso-8859-1")); ok {
+		// iso-8859-1 accepts any bytes, so another alphabet ends up there too.
+		if label == "iso-8859-1" && !looksLatin(decoded) {
+			if text, detected, ok := decodeFirstCharsetMatch(data, detectNonLatinCharsets(data)); ok {
+				return []byte(text), detected
+			}
+		}
 		return []byte(decoded), label
 	}
 

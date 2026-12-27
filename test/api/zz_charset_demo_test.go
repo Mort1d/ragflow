@@ -37,6 +37,9 @@ func TestZZCharsetDemo(t *testing.T) {
 	contract := "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю. Поставщик обязан устранить недостатки в течение десяти рабочих дней."
 	prices := "Наименование;Количество;Цена;Поставщик\r\nБолт М8;100;12,50;ООО Метиз\r\nГайка М8;250;4,20;ООО Метиз\r\nШайба 8;500;1,10;ЗАО Крепёж\r\nСаморез;1000;0,95;ООО Крепёж-Сервис\r\n"
 	greek := "Άρθρο 5. Η εγγύηση του εξοπλισμού είναι δώδεκα μήνες από την ημερομηνία παράδοσης."
+	arabic := "مدة الضمان على المعدات اثنا عشر شهرا من تاريخ تسليم البضاعة إلى المشتري."
+	hebrew := "תקופת האחריות על הציוד היא שנים עשר חודשים מיום מסירת הטובין לקונה."
+	tickets := "ticket;état\r\nImprimante;créé\r\nServeur;modifié\r\nTéléphone;créé\r\nClavier;supprimé\r\n"
 	staff := "id,name,gender\r\n" + strings.Repeat("1,王芳,女\r\n2,李伟,男\r\n", 30)
 	bank := strings.Repeat("2,0001,001,1,1234567,ﾔﾏﾀﾞ ﾀﾛｳ,10000\r\n2,0001,001,1,1234568,ｻﾄｳ ﾊﾅｺ,10001\r\n", 15)
 	for _, f := range []struct {
@@ -50,6 +53,11 @@ func TestZZCharsetDemo(t *testing.T) {
 		{"prices-cp1251.csv", prices, "Сколько стоит саморез?", charmap.Windows1251},
 		{"greek-utf8.txt", greek, "Πόσο διαρκεί η εγγύηση του εξοπλισμού;", unicode.UTF8},
 		{"greek-cp1253.txt", greek, "Πόσο διαρκεί η εγγύηση του εξοπλισμού;", charmap.Windows1253},
+		{"arabic-utf8.txt", arabic, "ما هي مدة الضمان على المعدات؟", unicode.UTF8},
+		{"arabic-cp1256.txt", arabic, "ما هي مدة الضمان على المعدات؟", charmap.Windows1256},
+		{"hebrew-utf8.txt", hebrew, "מה תקופת האחריות על הציוד?", unicode.UTF8},
+		{"hebrew-cp1255.txt", hebrew, "מה תקופת האחריות על הציוד?", charmap.Windows1255},
+		{"tickets-cp1252.csv", tickets, "Quel est l'état du clavier ?", charmap.Windows1252},
 		{"staff-gbk.csv", staff, "王芳", simplifiedchinese.GBK},
 		{"bank-sjis.csv", bank, "ﾔﾏﾀﾞ ﾀﾛｳ", japanese.ShiftJIS},
 	} {
@@ -89,6 +97,6 @@ func TestZZCharsetDemo(t *testing.T) {
 			text += object(t, c)["content"].(string) + " "
 		}
 		r := []rune(text)
-		fmt.Printf("DEMO %-20s COMPLETED | %q -> %s (%d chunks returned) | stored: %q\n", f.name, f.question, place, len(found), string(r[:min(len(r), 150)]))
+		fmt.Printf("DEMO %-20s COMPLETED | %q -> %s (%d chunks returned) | stored: %q\n", f.name, f.question, place, len(found), string(r[:min(len(r), 260)]))
 	}
 }
