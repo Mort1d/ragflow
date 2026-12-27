@@ -35,7 +35,7 @@ jobs:
       - name: Build server
         run: ./build.sh --go && bin/ragflow_server --help | head -5
       - name: Unit tests
-        if: false
+        if: matrix.side == 'branch'
         run: ./build.sh --test ./internal/parser/... ./internal/ingestion/component/... 2>&1 | tee unit.log
       - name: Start services
         working-directory: docker
@@ -44,6 +44,8 @@ jobs:
             echo ""
             echo "RAGFLOW_IMAGE=infiniflow/ragflow:nightly"
             echo "DOC_ENGINE=elasticsearch"
+            echo "SVR_WEB_HTTP_PORT=10080"
+            echo "SVR_WEB_HTTPS_PORT=10443"
             echo "COMPOSE_PROFILES=elasticsearch,cpu,ragflow-go,tei-cpu,deepdoc,metadata-mysql"
             echo "TEI_MODEL=BAAI/bge-small-en-v1.5"
           } >> .env

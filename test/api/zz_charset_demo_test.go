@@ -5,11 +5,14 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/unicode"
 )
 
@@ -33,6 +36,9 @@ func TestZZCharsetDemo(t *testing.T) {
 	}
 	contract := "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю. Поставщик обязан устранить недостатки в течение десяти рабочих дней."
 	prices := "Наименование;Количество;Цена;Поставщик\r\nБолт М8;100;12,50;ООО Метиз\r\nГайка М8;250;4,20;ООО Метиз\r\nШайба 8;500;1,10;ЗАО Крепёж\r\nСаморез;1000;0,95;ООО Крепёж-Сервис\r\n"
+	greek := "Άρθρο 5. Η εγγύηση του εξοπλισμού είναι δώδεκα μήνες από την ημερομηνία παράδοσης."
+	staff := "id,name,gender\r\n" + strings.Repeat("1,王芳,女\r\n2,李伟,男\r\n", 30)
+	bank := strings.Repeat("2,0001,001,1,1234567,ﾔﾏﾀﾞ ﾀﾛｳ,10000\r\n2,0001,001,1,1234568,ｻﾄｳ ﾊﾅｺ,10001\r\n", 15)
 	for _, f := range []struct {
 		name, text, question string
 		enc                  encoding.Encoding
@@ -42,8 +48,10 @@ func TestZZCharsetDemo(t *testing.T) {
 		{"contract-koi8r.txt", contract, "Какой гарантийный срок на оборудование?", charmap.KOI8R},
 		{"prices-utf8.csv", prices, "Сколько стоит саморез?", unicode.UTF8},
 		{"prices-cp1251.csv", prices, "Сколько стоит саморез?", charmap.Windows1251},
-		{"kunder-cp1252.csv", "Navn;By\r\nSøren;Ålborg\r\nJørgen;Århus\r\nBjørn;Køge\r\n", "Jørgen Århus", charmap.Windows1252},
-		{"artikel-cp1252.csv", "Artikel;Größe;Händler\r\nTürgriff;klein;Müller\r\nGehäuse;mittel;Jäger\r\n", "Türgriff Müller", charmap.Windows1252},
+		{"greek-utf8.txt", greek, "Πόσο διαρκεί η εγγύηση του εξοπλισμού;", unicode.UTF8},
+		{"greek-cp1253.txt", greek, "Πόσο διαρκεί η εγγύηση του εξοπλισμού;", charmap.Windows1253},
+		{"staff-gbk.csv", staff, "王芳", simplifiedchinese.GBK},
+		{"bank-sjis.csv", bank, "ﾔﾏﾀﾞ ﾀﾛｳ", japanese.ShiftJIS},
 	} {
 		data, err := f.enc.NewEncoder().Bytes([]byte(f.text))
 		if err != nil {

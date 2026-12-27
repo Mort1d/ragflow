@@ -39,7 +39,7 @@ import (
 // drift apart again.
 func TestCharsetEncodingSharedLabelContract(t *testing.T) {
 	mailLabels := []string{"gb2312", "gbk", "gb18030", "hz-gb-2312", "big5", "shift_jis", "sjis", "euc-kr", "iso-8859-1", "latin1"}
-	for _, label := range append(append(mailLabels, cjkCharsetLabels...), "iso-8859-1") {
+	for _, label := range append(mailLabels, fallbackCharsetLabels...) {
 		if _, ok := CharsetEncoding(label); !ok {
 			t.Errorf("CharsetEncoding(%q) = (_, false); the shared resolver must cover every mail-chain and HTML-fallback label", label)
 		}
@@ -351,26 +351,54 @@ func TestDecodeToUTF8_CP949Hint(t *testing.T) {
 	}
 }
 
-// TestDecodeToUTF8_UndeclaredSingleByteText covers files saved as "ANSI" or
-// "CSV" on non-CJK systems. GB18030 accepts most of the Latin ones and chardet
-// scores nearly all of them below the confidence gate.
-func TestDecodeToUTF8_UndeclaredSingleByteText(t *testing.T) {
+// TestDecodeToUTF8_UndeclaredNonLatinText covers files saved in a Windows or
+// Unix code page without any declaration. chardet names their charset, but
+// scores it below charsetDetectConfidence.
+func TestDecodeToUTF8_UndeclaredNonLatinText(t *testing.T) {
 	cases := []struct {
 		name string
 		enc  encoding.Encoding
 		text string
 	}{
-		{"russian csv", charmap.Windows1251, "Наименование;Количество;Цена;Поставщик\r\nБолт М8;100;12,50;ООО \"Метиз\"\r\nГайка М8;250;4,20;ООО \"Метиз\"\r\nШайба 8;500;1,10;ЗАО \"Крепёж\"\r\n"},
-		{"russian prose", charmap.Windows1251, "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю."},
-		{"russian koi8-r", charmap.KOI8R, "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю."},
-		{"ukrainian prose", charmap.Windows1251, "Гарантійний строк на обладнання становить дванадцять місяців з дня передачі товару покупцеві."},
-		{"greek prose", charmap.Windows1253, "Η εγγύηση του εξοπλισμού είναι δώδεκα μήνες από την ημερομηνία παράδοσης."},
-		{"arabic prose", charmap.Windows1256, "مدة الضمان على المعدات اثنا عشر شهرا من تاريخ تسليم البضاعة إلى المشتري."},
-		{"turkish prose", charmap.Windows1254, "Ekipmanın garanti süresi, malın alıcıya teslim edildiği günden itibaren on iki aydır."},
-		{"german csv", charmap.Windows1252, "Artikel;Größe;Händler\r\nTürgriff;klein;Müller\r\nGehäuse;mittel;Jäger\r\n"},
-		{"danish csv", charmap.Windows1252, "Navn;By\r\nSøren;Ålborg\r\nJørgen;Århus\r\nBjørn;Køge\r\n"},
-		{"late windows punctuation", charmap.Windows1252, "Le délai de garantie est de douze mois à compter de la livraison.\n" + strings.Repeat("Le matériel livré est vérifié par l'acheteur.\n", 40) + "Prix : 5 € – “net”"},
-		{"non-ASCII after a long ASCII header", charmap.Windows1251, strings.Repeat("1001;22;17;4;9\r\n", 100) + "Итого по складу;Количество принятых и отгруженных товаров\r\n"},
+		{"russian csv", charmap.Windows1251, "Наименование;Количество;Цена\r\nБолт М8;100;12,50\r\nГайка М8;250;4,20\r\nСаморез;1000;0,95\r\n"},
+		{"russian text", charmap.Windows1251, "Гарантийный срок на оборудование составляет двенадцать месяцев со дня передачи товара покупателю."},
+		{"russian koi8-r", charmap.KOI8R, "Поставщик обязан устранить недостатки в течение десяти рабочих дней."},
+		{"ukrainian text", charmap.Windows1251, "Гарантійний строк на обладнання становить дванадцять місяців з дня передачі товару покупцеві."},
+		{"greek text", charmap.Windows1253, "Άρθρο 5. Η εγγύηση του εξοπλισμού είναι δώδεκα μήνες από την ημερομηνία παράδοσης."},
+		{"arabic text", charmap.Windows1256, "مدة الضمان على المعدات اثنا عشر شهرا من تاريخ تسليم البضاعة إلى المشتري."},
+		{"hebrew text", charmap.Windows1255, "תקופת האחריות על הציוד היא שנים עשר חודשים מיום מסירת הטובין לקונה."},
+		{"long ASCII table before the text", charmap.Windows1251, strings.Repeat("1001;22;17;4;9\r\n", 100) + "Итого по складу;Количество принятых и отгруженных товаров\r\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := tc.enc.NewEncoder().Bytes([]byte(tc.text))
+			if err != nil {
+				t.Fatalf("encode: %v", err)
+			}
+			if got, label := DecodeToUTF8(data, "text/plain"); string(got) != tc.text {
+				t.Errorf("got %q (%s), want %q", got, label, tc.text)
+			}
+		})
+	}
+}
+
+// TestDecodeToUTF8_UndeclaredCJKAndLatinTextUnchanged pins texts on which
+// chardet ranks a wrong single-byte charset first: the CJK decode loop has to
+// come before it, and Latin text has to stay Latin.
+func TestDecodeToUTF8_UndeclaredCJKAndLatinTextUnchanged(t *testing.T) {
+	cases := []struct {
+		name string
+		enc  encoding.Encoding
+		text string
+	}{
+		{"gbk gender column", simplifiedchinese.GBK, "id,gender\r\n" + strings.Repeat("1,男\r\n2,女\r\n", 50)},
+		{"gbk color column", simplifiedchinese.GBK, "sku,color\r\n" + strings.Repeat("1,红色\r\n2,蓝色\r\n3,绿色\r\n", 20)},
+		{"gbk traditional word", simplifiedchinese.GBK, "開門"},
+		{"big5 gender column", traditionalchinese.Big5, "id,gender\r\n" + strings.Repeat("1,男\r\n2,女\r\n", 50)},
+		{"half-width katakana bank rows", japanese.ShiftJIS, strings.Repeat("2,0001,001,1,1234567,ﾔﾏﾀﾞ ﾀﾛｳ,10000\r\n2,0001,001,1,1234568,ｻﾄｳ ﾊﾅｺ,10001\r\n", 20)},
+		{"italian csv", charmap.ISO8859_1, "Id;Nome;Ort\r\n1;Forlì;è\r\n"},
+		{"portuguese text", charmap.ISO8859_1, "A alteração do orçamento é válida até março."},
+		{"icelandic text", charmap.ISO8859_1, "Það þarf að greiða reikninginn áður en vörurnar eru sóttar á þriðjudag."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -382,30 +410,5 @@ func TestDecodeToUTF8_UndeclaredSingleByteText(t *testing.T) {
 				t.Errorf("got %q (%s), want %q", got, label, tc.text)
 			}
 		})
-	}
-}
-
-// TestDecodeToUTF8_ShortCJKStaysCJK pins texts too short for chardet to
-// recognize: single-byte guesses must not displace the CJK decode loop.
-func TestDecodeToUTF8_ShortCJKStaysCJK(t *testing.T) {
-	cases := []struct {
-		enc  encoding.Encoding
-		text string
-	}{
-		{simplifiedchinese.GBK, "北京"},
-		{simplifiedchinese.GBK, "1019;斯奈山冰盖;323\r\n1020;佩爾沃邁斯卡亞峰;340\r\n"},
-		{simplifiedchinese.GBK, "班布里奇鎮區 (伊利諾伊州斯凱勒縣)"},
-		// Every second byte of these is ASCII.
-		{traditionalchinese.Big5, "山"},
-		{traditionalchinese.Big5, "大洪山"},
-	}
-	for _, tc := range cases {
-		data, err := tc.enc.NewEncoder().Bytes([]byte(tc.text))
-		if err != nil {
-			t.Fatalf("encode %q: %v", tc.text, err)
-		}
-		if got, label := DecodeToUTF8(data, "text/csv"); string(got) != tc.text {
-			t.Errorf("got %q (%s), want %q", got, label, tc.text)
-		}
 	}
 }
